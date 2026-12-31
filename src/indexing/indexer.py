@@ -125,13 +125,17 @@ def index_pdf(
     metas += text_metas
     vectors += embedder.encode_texts(text_docs)
 
-    # 4. Images : embedding visuel CLIP + description VLM
+    # 4. Images : embedding visuel CLIP + description VLM (ou cache local)
     n_desc = 0
+    vlm_ok = False
     if describe_images:
-        from src.multimodal.image_describer import describe_image, vlm_available
-        describe_images = vlm_available()
-        if not describe_images:
-            progress("VLM indisponible (Ollama) : images indexées sans description.")
+        from src.multimodal.image_describer import describe_image, vlm_available, _load_cache, cache_key
+        vlm_ok = vlm_available()
+        local_cache = _load_cache()
+        if not vlm_ok:
+            progress("VLM Ollama hors ligne : utilisation du cache local de descriptions s'il existe.")
+    else:
+        local_cache = {}
 
     for n, image in enumerate(manifest["images"], start=1):
         image_path = Path(image["path"])
@@ -139,10 +143,13 @@ def index_pdf(
         caption, position = image.get("caption", ""), image.get("position", "")
         description = ""
         if describe_images:
-            try:
-                description = describe_image(image_path, caption, position)
-            except Exception as error:
-                progress(f"  description impossible : {error}")
+            if vlm_ok:
+                try:
+                    description = describe_image(image_path, caption, position)
+                except Exception as error:
+                    progress(f"  description impossible : {error}")
+            else:
+                description = local_cache.get(cache_key(image_path), "")
         if caption:   # la légende du PDF est une information fiable : on la préfixe
             part = f" ({position} part)" if position else ""
             description = f"CAPTION{part}: {caption}\n{description}".strip()
